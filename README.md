@@ -1,294 +1,109 @@
-<div align="center">
+# Collab Editor
 
-<br />
+A code editor that several people use at the same time. Everyone sees every change and every cursor, typing goes on without a connection, and the whole history can be played back.
 
-```
-  ██████╗ ██████╗ ██╗      ██╗      █████╗ ██████╗
- ██╔════╝██╔═══██╗██║      ██║     ██╔══██╗██╔══██╗
- ██║     ██║   ██║██║      ██║     ███████║██████╔╝
- ██║     ██║   ██║██║      ██║     ██╔══██║██╔══██╗
- ╚██████╗╚██████╔╝███████╗███████╗██║  ██║██████╔╝
-  ╚═════╝ ╚═════╝ ╚══════╝╚══════╝╚═╝  ╚═╝╚═════╝
-```
+![Three people editing the same file](docs/editor.png)
 
-### Real-time collaborative code editor
+## Why it is hard
 
-**Multiple users. One document. Zero conflicts.**
+Two people type in the same place at the same moment. Each screen already shows its own change, the network delivers the other one later, and there may be several servers. Everyone must still end with the same text, and nobody's typing may disappear.
 
-<br />
+The first version of this project did not manage that. Five people typed 200 characters at once, the server confirmed all 200, and one was saved. This is how it works now:
 
-[![Node.js](https://img.shields.io/badge/Node.js-20+-339933?style=flat-square&logo=node.js&logoColor=white)](https://nodejs.org)
-[![React](https://img.shields.io/badge/React-18-61DAFB?style=flat-square&logo=react&logoColor=black)](https://react.dev)
-[![WebSockets](https://img.shields.io/badge/WebSockets-ws-818cf8?style=flat-square)](https://github.com/websockets/ws)
-[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?style=flat-square&logo=postgresql&logoColor=white)](https://postgresql.org)
-[![Redis](https://img.shields.io/badge/Redis-7-DC382D?style=flat-square&logo=redis&logoColor=white)](https://redis.io)
-[![Docker](https://img.shields.io/badge/Docker-ready-2496ED?style=flat-square&logo=docker&logoColor=white)](https://docker.com)
-[![License](https://img.shields.io/badge/license-MIT-22d3ee?style=flat-square)](LICENSE)
-
-<br />
-
-[**Live Demo**](https://collab-editor.onrender.com) · [**Report Bug**](https://github.com/yourusername/collab-editor/issues) · [**Request Feature**](https://github.com/yourusername/collab-editor/issues)
-
-<br />
-
-</div>
-
----
-
-## ✨ What is this?
-
-**Collab Editor** is a production-grade real-time code editor that lets multiple developers write in the same file simultaneously — think Google Docs, but for code. Built from scratch with a custom Operational Transform engine, every keystroke is synced across all connected clients with zero conflicts, even when editing the same line at the same time.
-
-It ships with a ghost companion 👻 that reacts to your code — dancing when your code runs successfully, encouraging you when there's an error, and reminding you to take breaks.
-
-<br />
-
-## 🚀 Features
-
-| | Feature | Description |
+| Problem | Answer | Where |
 |---|---|---|
-| ⚡ | **Real-time sync** | WebSocket-powered live editing — changes appear instantly for all users |
-| 🔀 | **Operational Transform** | Custom OT engine resolves concurrent edits — no keystrokes ever lost |
-| 💾 | **Persistent sessions** | PostgreSQL stores snapshots; Redis caches live state for instant join |
-| 🔐 | **JWT auth + rooms** | Register, log in, create public/private rooms, invite as editor or viewer |
-| 🎨 | **Syntax highlighting** | CodeMirror 6 with JS/TS, Python, Rust, HTML, CSS language support |
-| 👥 | **Live presence** | Coloured avatars show exactly who's in the room right now |
-| 👻 | **Ghost companion** | Animated buddy reacts to your runs, saves, typing speed, and coding time |
-| ▶ | **In-browser JS runner** | Run JavaScript directly in the editor — sandboxed iframe execution |
-| 🐳 | **One-command Docker** | Full stack containerised — `docker compose up --build` and you're live |
-| 🚀 | **Deploy anywhere** | Ships with Railway and Render configs out of the box |
+| Two changes start from the same text | Operational transform. Both orders give the same result | [`server/src/ot/text.js`](server/src/ot/text.js) |
+| Two changes reach one server together | A queue per document. One change is finished before the next starts | [`document.js`](server/src/rooms/document.js) |
+| Two servers accept a change at the same time | The database decides. The primary key is (room, version), so one insert wins and the other server transforms again | [`document.js`](server/src/rooms/document.js) |
+| One busy server wins every time | After three lost races, a server takes a lock in PostgreSQL that works as a queue | [`store.js`](server/src/rooms/store.js) |
+| The connection drops after sending | The change goes out again with the same number. A unique key stores it only once | [`session.js`](client/src/collab/session.js) |
+| A server crashes | A change is confirmed only after it is in PostgreSQL | [`document.js`](server/src/rooms/document.js) |
 
-<br />
+Redis only passes news between servers. If a message gets lost, the servers still agree, because the database holds the order.
 
-## 🛠 Tech stack
+## How it is tested
 
-```
-Frontend                    Backend                     Infrastructure
-─────────────────────────   ─────────────────────────   ─────────────────────────
-React 18                    Node.js 20                  Docker + Docker Compose
-React Router 6              Express 4                   nginx (reverse proxy)
-CodeMirror 6                ws (WebSockets)             GitHub Actions CI
-Geist Mono + Instrument     PostgreSQL 16               Railway
-  Serif (typography)        Redis 7                     Render
-CSS Modules                 JWT (jsonwebtoken)
-Vite 5                      bcryptjs
-                            Custom OT engine
-```
-
-<br />
-
-## ⚙️ Quick start
-
-### Prerequisites
-- **Node.js** ≥ 20
-- **Docker + Docker Compose** (for Postgres & Redis)
+`npm run simulate` starts several servers and many clients that type, delete and lose their connection at random. At the end every screen and the database must hold the same text.
 
 ```bash
-# 1. Clone the repo
-git clone https://github.com/yourusername/collab-editor.git
-cd collab-editor
+npm run simulate -- --people=100 --edits=40 --servers=4
+```
 
-# 2. Spin up Postgres + Redis
-docker compose up postgres redis -d
+One run on a two-core machine: 100 people, 4 servers, 4,131 changes and 131 dropped connections in 2.5 seconds. Every text was the same. Half of the changes were confirmed within 425 ms. With 30 people on 3 servers it was 30 to 45 ms. The clients run on the same machine as the servers, so real numbers depend on your hardware.
 
-# 3. Install all dependencies (both workspaces)
+There are also 40,000 random checks of the transform code, tests against a real PostgreSQL and Redis, and browser tests with two people in two browsers. CI runs all of them, and the simulation gets a new random seed each time.
+
+## What it does
+
+* **Live cursors** with names and selections
+* **Offline typing.** Changes wait in the browser and merge when the connection is back
+* **History.** Play back how a file was written, see who changed what and restore any version
+* **Undo** takes back your own changes only
+* **Rooms** that are public or private, with owners, editors and viewers
+* **Run JavaScript** in a sandbox without access to the page, your login or the network. Endless loops are stopped
+* **Highlighting** for JavaScript, TypeScript, Python, Rust, HTML and CSS
+
+![Playing back the history of a file](docs/history.png)
+
+## Start it
+
+With Docker:
+
+```bash
+echo "JWT_SECRET=$(openssl rand -hex 32)" > .env
+docker compose up --build -d --wait
+docker compose exec server node src/db/seed.js   # optional demo account
+```
+
+Open http://localhost. The demo account is `demo@example.com` with the password `password123`. Add `--scale server=3` to the second command to run three servers.
+
+For development you need Node 20.11 or newer:
+
+```bash
+cp .env.example .env            # and fill in JWT_SECRET
+docker compose up -d postgres redis
 npm install
-
-# 4. Set up environment
-cp .env.example .env
-
-# 5. Run database migrations + seed demo data
-npm run db:migrate
-npm run db:seed
-
-# 6. Start dev servers with hot reload
-npm run dev
+npm run db:migrate && npm run db:seed
+npm run dev                     # http://localhost:5173
 ```
 
-> 🌐 App: **http://localhost:5173** · API: **http://localhost:4000**
->
-> 🔑 Demo login: `demo@example.com` / `password123`
+| Command | What it does |
+|---|---|
+| `npm test` | Unit and server tests. Needs PostgreSQL, uses Redis if `REDIS_URL` is set |
+| `npm run simulate` | The random simulation |
+| `npm run e2e --workspace=client` | Browser tests against a running app |
+| `npm run ot:sync` | Copies the transform code to the client. A test fails when the two copies differ |
 
-<br />
+## Messages
 
-## 🐳 Production deploy (Docker)
-
-```bash
-cp .env.example .env
-# Edit .env — set JWT_SECRET and CLIENT_URL
-
-docker compose up --build -d
-```
-
-nginx serves the React app on `:80` and proxies `/api` + `/ws` to the Node server. One command, everything running.
-
-<br />
-
-## 📁 Project structure
-
-```
-collab-editor/
-│
-├── 📂 server/src/
-│   ├── index.js                 ← Express + HTTP server bootstrap
-│   ├── auth/
-│   │   ├── middleware.js         ← JWT sign / verify / requireAuth
-│   │   └── router.js             ← POST /register, /login · GET /me
-│   ├── rooms/
-│   │   ├── router.js             ← REST: list / create / get / invite
-│   │   └── ws-server.js          ← WebSocket server + OT orchestration
-│   ├── ot/
-│   │   └── engine.js             ← Operational Transform (insert / delete)
-│   ├── db/
-│   │   ├── client.js             ← pg Pool
-│   │   ├── migrate.js            ← Schema migrations
-│   │   └── seed.js               ← Demo data
-│   └── redis/
-│       └── client.js             ← Redis client wrapper
-│
-├── 📂 client/src/
-│   ├── App.jsx                  ← React Router setup
-│   ├── lib/
-│   │   ├── api.js                ← fetch wrapper for REST endpoints
-│   │   └── auth-context.jsx      ← Auth state provider
-│   ├── hooks/
-│   │   └── useCollabSocket.js    ← WS connection + OT client + reconnect
-│   ├── pages/
-│   │   ├── LoginPage.jsx
-│   │   ├── RegisterPage.jsx
-│   │   ├── DashboardPage.jsx     ← Room list + create
-│   │   └── EditorPage.jsx        ← CodeMirror + collab glue + JS runner
-│   └── components/
-│       ├── GhostCompanion.jsx    ← Animated coding buddy 👻
-│       ├── PresenceBar.jsx       ← Live collaborator avatars
-│       ├── StatusBar.jsx         ← WS status + member count
-│       └── InviteModal.jsx       ← Invite user to room
-│
-├── 📂 nginx/
-│   └── nginx.conf               ← Reverse proxy: / → React · /api + /ws → Node
-│
-├── docker-compose.yml
-├── railway.toml                 ← Railway deploy config
-├── render.yaml                  ← Render deploy (server + static + Redis + PG)
-└── .github/workflows/ci.yml     ← GitHub Actions CI pipeline
-```
-
-<br />
-
-## 🧠 How the OT engine works
-
-Every keystroke produces a minimal operation:
-
-```js
-{ type: 'insert', pos: 42, chars: 'hello' }   // insert 5 chars at position 42
-{ type: 'delete', pos: 42, count: 5 }          // delete 5 chars at position 42
-```
-
-When the server receives an op from client A:
-
-```
-Client A  ──── op(clientRev=5) ────▶  Server
-                                         │
-                                    Fetch ops[5..current] from Redis
-                                         │
-                                    Transform A's op against each
-                                    concurrent op using transformOp()
-                                         │
-                                    Apply transformed op to document
-                                         │
-                               ┌─────────┴──────────┐
-                               ▼                    ▼
-                          ACK to A            Broadcast to
-                        (new revision)        all others
-```
-
-This guarantees **convergence** — every client ends up with the identical document regardless of network latency or message ordering.
-
-<br />
-
-## 📡 WebSocket protocol
+The browser opens `/ws` and speaks JSON. The token travels in the first message, not in the address, so it never lands in access logs.
 
 | Direction | Message |
 |---|---|
-| `server → client` | `{ type: 'init', doc, revision, color }` |
-| `client → server` | `{ type: 'op', op, clientRev }` |
-| `server → client` | `{ type: 'ack', revision }` |
-| `server → client` | `{ type: 'op', op, revision, userId }` |
-| `client → server` | `{ type: 'cursor', position }` |
-| `server → client` | `{ type: 'cursor', userId, username, color, position }` |
-| `server → client` | `{ type: 'presence', members: [{userId, username, color}] }` |
-| `client → server` | `{ type: 'save' }` |
-| `server → client` | `{ type: 'saved' }` |
+| to the server | `{ type: "join", token, room, clientId, revision }` |
+| to the client | `{ type: "joined", revision, role, operations }`, or `doc` instead of `operations` for a new client |
+| to the server | `{ type: "op", seq, revision, op }` |
+| to the client | `{ type: "op", revision, op, clientId, seq, username }`. Your own change coming back is the confirmation |
+| both | `{ type: "cursor", anchor, head, revision }` |
+| to the client | `{ type: "presence", members }` |
 
-<br />
+A change describes the whole text: `[5, "abc", -2]` keeps 5 characters, inserts `abc` and deletes 2.
 
-## 🌍 Environment variables
+## Settings
 
-| Variable | Default | Description |
+| Variable | Default | |
 |---|---|---|
-| `DATABASE_URL` | `postgres://collab:collab@localhost/collab` | PostgreSQL connection string |
-| `REDIS_URL` | `redis://localhost:6379` | Redis connection string |
-| `JWT_SECRET` | `dev-secret-change-in-prod` | ⚠️ Change this in production |
-| `JWT_EXPIRES` | `7d` | Token expiry duration |
-| `CLIENT_URL` | `http://localhost:5173` | CORS allowed origin |
-| `PORT` | `4000` | Server port |
-| `VITE_WS_URL` | *(empty — Vite proxy in dev)* | WebSocket URL for production |
+| `JWT_SECRET` | none in production | Signs logins |
+| `DATABASE_URL` | local `collab` database | PostgreSQL |
+| `DATABASE_SSL` | on in production | `false` for a database without TLS |
+| `REDIS_URL` | empty | Needed for more than one server |
+| `CLIENT_URL` | `http://localhost:5173` | Address of the web page, for CORS |
+| `VITE_API_URL` | same address | Address of the server, set when building the client |
 
-<br />
+`render.yaml` and `railway.toml` hold settings for Render and Railway. They have not been tested since the rewrite.
 
-## 🚀 Deploy to Railway
+## Limits
 
-1. Push to GitHub
-2. Go to [railway.app](https://railway.app) → **New Project → Deploy from GitHub**
-3. Add **PostgreSQL** and **Redis** plugins
-4. Set `JWT_SECRET` and `CLIENT_URL` in Variables
-5. Railway auto-deploys on every push to `main` ✓
-
-## 🚀 Deploy to Render
-
-1. Update the two URLs in `render.yaml` to match your Railway server URL
-2. Go to [render.com](https://render.com) → **New → Blueprint**
-3. Connect your GitHub repo — Render reads `render.yaml` automatically
-4. Click **Apply** — server + static site + Postgres + Redis all spin up ✓
-
-<br />
-
-## 👻 Ghost companion reactions
-
-| Trigger | Reaction |
-|---|---|
-| Page load | Floats and greets you |
-| Typing in editor | Wiggles with excitement |
-| ▶ Run → success | Fullscreen celebration + confetti |
-| ▶ Run → error | Encouraging fullscreen overlay |
-| Save (⌘S) | Spins 360° |
-| 30 min coding | Reminds you to hydrate / stretch |
-| Login success | Full celebration overlay |
-| Wrong password | Gentle encouragement |
-
-<br />
-
-## 🤝 Contributing
-
-Contributions are welcome. Please open an issue first to discuss what you'd like to change.
-
-```bash
-git checkout -b feature/your-feature
-git commit -m "feat: add your feature"
-git push origin feature/your-feature
-# open a pull request
-```
-
-<br />
-
-## 📄 License
-
-MIT © 2026 — built with ❤️ and too much coffee
-
-<br />
-
-<div align="center">
-
-⭐ **Star this repo if you found it useful!**
-
-</div>
+* A room lives in memory while someone has it open. A document can have up to one million characters.
+* The history player loads about the last thousand changes.
+* Anyone with an account can open a public room and edit it.

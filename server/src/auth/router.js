@@ -1,68 +1,56 @@
-const router = require('express').Router();
-const bcrypt = require('bcryptjs');
-const { getDB } = require('../db/client');
-const { signToken, requireAuth } = require('./middleware');
+import { Router } from 'express';
+import bcrypt from 'bcryptjs';
+import { getDB } from '../db/client.js';
+import { config } from '../lib/config.js';
+import { HttpError, rateLimit, wrap } from '../lib/http.js';
+import { requireAuth, signToken } from './middleware.js';
 
-// POST /api/auth/register
-router.post('/register', async (req, res) => {
-  const { username, email, password } = req.body;
-  if (!username || !email || !password)
-    return res.status(400).json({ error: 'username, email and password required' });
+const router = Router();
+const limit = rateLimit(config.authAttemptsPerMinute);
+const text = (value) => (typeof value === 'string' ? value.trim() : '');
+// Compared against when the email is unknown, so both answers take equally long.
+const NO_USER_HASH = bcrypt.hashSync('no such user', 10);
 
-  try {
-    const db = getDB();
-    const hash = await bcrypt.hash(password, 10);
-    const { rows: [user] } = await db.query(
-      'INSERT INTO users (username, email, password) VALUES ($1,$2,$3) RETURNING id, username, email',
-      [username, email, hash]
-    );
-    const token = signToken({ id: user.id, username: user.username });
-    res.status(201).json({ token, user: { id: user.id, username: user.username, email: user.email } });
-  } catch (err) {
-    if (err.code === '23505') return res.status(409).json({ error: 'Username or email already taken' });
-    console.error(err);
-    res.status(500).json({ error: 'Server error' });
-  }
-});
+router.post('/register', limit, wrap(async (req, res) => {
+  const username = text(req.body.username);
+  const email = text(req.body.email).toLowerCase();
+  const { password } = req.body;
+  if (!/^[\w.-]{2,30}$/.test(username))
+    throw new HttpError(400, 'Username needs 2 to 30 letters, numbers, dots, dashes or underscores');
+  if (!/^\S+@\S+\.\S+$/.test(email)) throw new HttpError(400, 'Enter a valid email address');
+  if (typeof password !== 'string' || password.length < 8)
+    throw new HttpError(400, 'Password needs at least 8 characters');
 
-// POST /api/auth/login
-router.post('/login', async (req, res) => {
-  const { email, password } = req.body;
-  if (!email || !password) return res.status(400).json({ error: 'email and password required' });
+  const hash = await bcrypt.hash(password, 10);
+  const { rows: [user] } = await getDB().query(
+    `INSERT INTO users (username, email, password) VALUES ($1, $2, $3)
+     ON CONFLICT DO NOTHING RETURNING id, username, email`,
+    [username, email, hash],
+  );
+  if (!user) throw new HttpError(409, 'Username or email already taken');
+  res.status(201).json({ token: signToken(user), user });
+}));
 
-  try {
-    const db = getDB();
-    const { rows: [user] } = await db.query(
-      'SELECT id, username, email, password FROM users WHERE email = $1',
-      [email]
-    );
-    if (!user) return res.status(401).json({ error: 'Invalid credentials' });
+router.post('/login', limit, wrap(async (req, res) => {
+  const email = text(req.body.email);
+  const password = String(req.body.password ?? '');
+  const { rows: [found] } = await getDB().query(
+    'SELECT id, username, email, password FROM users WHERE email = $1 OR email = $2 LIMIT 1',
+    [email, email.toLowerCase()],
+  );
+  const ok = await bcrypt.compare(password, found?.password ?? NO_USER_HASH);
+  if (!found || !ok) throw new HttpError(401, 'Invalid credentials');
+  const user = { id: found.id, username: found.username, email: found.email };
+  res.json({ token: signToken(user), user });
+}));
 
-    const valid = await bcrypt.compare(password, user.password);
-    if (!valid) return res.status(401).json({ error: 'Invalid credentials' });
+router.get('/me', requireAuth, wrap(async (req, res) => {
+  const { rows: [user] } = await getDB().query(
+    'SELECT id, username, email, created_at FROM users WHERE id = $1',
+    [req.user.id],
+  );
+  if (!user) throw new HttpError(404, 'User not found');
+  res.json({ user });
+}));
 
-    const token = signToken({ id: user.id, username: user.username });
-    res.json({ token, user: { id: user.id, username: user.username, email: user.email } });
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: 'Server error' });
-  }
-});
-
-// GET /api/auth/me
-router.get('/me', requireAuth, async (req, res) => {
-  try {
-    const db = getDB();
-    const { rows: [user] } = await db.query(
-      'SELECT id, username, email, created_at FROM users WHERE id = $1',
-      [req.user.id]
-    );
-    if (!user) return res.status(404).json({ error: 'User not found' });
-    res.json({ user });
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: 'Server error' });
-  }
-});
-
-module.exports = router;
+export default router;

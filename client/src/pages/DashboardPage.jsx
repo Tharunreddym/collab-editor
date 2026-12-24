@@ -2,9 +2,9 @@ import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../lib/auth-context';
 import { api } from '../lib/api';
+import { LANGUAGE_NAMES } from '../lib/languages';
 import styles from './Dashboard.module.css';
 
-const LANGUAGES = ['javascript','typescript','python','rust','html','css'];
 
 export default function DashboardPage() {
   const { user, logout } = useAuth();
@@ -65,7 +65,7 @@ export default function DashboardPage() {
               required autoFocus
             />
             <select value={newRoom.language} onChange={e => setNewRoom(f => ({...f, language: e.target.value}))}>
-              {LANGUAGES.map(l => <option key={l}>{l}</option>)}
+              {LANGUAGE_NAMES.map(l => <option key={l}>{l}</option>)}
             </select>
             <label className={styles.checkLabel}>
               <input type="checkbox" checked={newRoom.is_public} onChange={e => setNewRoom(f => ({...f, is_public: e.target.checked}))} />

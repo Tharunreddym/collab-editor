@@ -177,3 +177,6 @@
   45% { transform: scale(1.18) translateY(-10px); }
   100%{ transform: scale(1) translateY(0); }
 }
+
+
+@media (max-width: 720px) { .companion { transform: scale(0.7); transform-origin: bottom right; right: 8px; } }

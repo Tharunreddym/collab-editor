@@ -74,3 +74,31 @@
 .outputClose:hover { color: var(--text); }
 .outputContent { padding:10px 14px; font-size:12px; font-family:var(--font-mono); color:var(--text); overflow-y:auto; line-height:1.6; white-space:pre-wrap; }
 .outputError .outputContent { color: var(--red); }
+
+.editorWrap { position: relative; }
+.editor { height: 100%; }
+.editorWrap :global(.cm-editor) { font-size: 14px; }
+.roomName { max-width: 32ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.historyBtn { font-size: 11px; padding: 6px 14px; font-weight: 600; border-radius: 7px; color: var(--text); background: var(--surface3); }
+.historyBtn:hover, .historyBtn[aria-pressed='true'] { background: var(--violet); color: #0a0c18; }
+.runBtn:disabled { opacity: 0.6; cursor: wait; }
+.blocked { height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; font-size: 14px; }
+.notice { padding: 9px 16px; font-size: 12px; background: var(--orange-d); color: var(--orange); border-bottom: 1px solid var(--orange); }
+.notice button { margin-left: 10px; padding: 3px 10px; border-radius: 6px; background: var(--orange); color: #1a0e02; font-size: 12px; }
+.page button:focus-visible, .blocked button:focus-visible { outline: 2px solid var(--violet); outline-offset: 2px; }
+
+/* other people's cursors */
+.editorWrap :global(.cm-guest-caret) { position: relative; border-left: 2px solid var(--guest); margin: 0 -1px; }
+.editorWrap :global(.cm-guest-name) {
+  position: absolute; left: -2px; bottom: 100%; padding: 1px 6px; border-radius: 4px 4px 4px 0;
+  background: var(--guest); color: #0a0c18; font: 600 11px/1.5 var(--font-mono); white-space: nowrap; pointer-events: none; z-index: 3;
+  animation: fadeAway 0.4s 2.5s forwards; /* the name shows while they move, then the code is free again */
+}
+@keyframes fadeAway { to { opacity: 0; } }
+.editorWrap :global(.cm-line:first-child .cm-guest-name) { bottom: auto; top: 100%; border-radius: 0 4px 4px 4px; }
+
+@media (max-width: 720px) {
+  .topbar { height: auto; flex-wrap: wrap; padding: 8px 12px; }
+  .topbarRight { margin-left: 0; flex-wrap: wrap; }
+  .divider { display: none; }
+}

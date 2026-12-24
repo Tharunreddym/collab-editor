@@ -1,22 +1,29 @@
 import styles from './StatusBar.module.css';
+
 const STATUS = {
-    connecting: { label: 'Connecting', color: '#818cf8' },
-    open:       { label: 'Live',       color: '#34d399' },
-    closed:     { label: 'Disconnected', color: '#f87171' },
-    error:      { label: 'Error',      color: '#f87171' },
+  connecting: { label: 'Connecting', color: 'var(--violet)' },
+  live: { label: 'Live', color: 'var(--emerald)' },
+  offline: { label: 'Offline', color: 'var(--orange)' },
+  closed: { label: 'Disconnected', color: 'var(--red)' },
 };
-export default function StatusBar({ status, members, saved }) {
-    const s = STATUS[status] || STATUS.connecting;
-    return (
-        <div className={styles.bar}>
-            <div className={styles.indicator}>
-                <div className={`${styles.dot} ${status==='connecting'?styles.dotConnecting:''}`} style={{background:s.color}} />
-                <span className={styles.label} style={{color:s.color}}>{s.label}</span>
-            </div>
-            <span className={styles.sep}>·</span>
-            <span className={styles.info}>{members.length} online</span>
-            {saved && <><span className={styles.sep}>·</span><span className={styles.saved}>Saved ✓</span></>}
-            <span className={styles.hint}>⌘S to save</span>
-        </div>
-    );
+
+function saveState(status, unsaved) {
+  if (status === 'offline') return unsaved ? 'Your typing is kept and goes out when you are back' : 'Trying to reconnect';
+  if (status !== 'live') return '';
+  return unsaved ? 'Saving' : 'All changes saved';
+}
+
+export default function StatusBar({ status, unsaved, members, revision, readOnly }) {
+  const { label, color } = STATUS[status];
+  return (
+    <div className={styles.bar} role="status">
+      <div className={styles.indicator}>
+        <div className={`${styles.dot} ${status === 'connecting' ? styles.dotConnecting : ''}`} style={{ background: color }} />
+        <span className={styles.label} style={{ color }}>{label}</span>
+      </div>
+      <span className={styles.info} data-testid="save-state">{saveState(status, unsaved)}</span>
+      {readOnly && <span className={styles.info}>You can read, not edit</span>}
+      <span className={styles.hint}>{members.length} here, version {revision}</span>
+    </div>
+  );
 }

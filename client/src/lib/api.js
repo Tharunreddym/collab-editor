@@ -1,4 +1,6 @@
-const BASE = '/api';
+import { API_URL } from './urls';
+
+const BASE = `${API_URL}/api`;
 
 function getToken() {
   return localStorage.getItem('token');
@@ -15,8 +17,8 @@ async function request(path, options = {}) {
     },
     body: options.body ? JSON.stringify(options.body) : undefined,
   });
-  const data = await res.json();
-  if (!res.ok) throw new Error(data.error || 'Request failed');
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw Object.assign(new Error(data.error || 'The server did not answer. Try again.'), { status: res.status });
   return data;
 }
 
@@ -30,6 +32,7 @@ export const api = {
     list:   ()      => request('/rooms'),
     get:    (id)    => request(`/rooms/${id}`),
     create: (body)  => request('/rooms', { method: 'POST', body }),
+    history: (id)   => request(`/rooms/${id}/history`),
     invite: (id, body) => request(`/rooms/${id}/invite`, { method: 'POST', body }),
   },
 };

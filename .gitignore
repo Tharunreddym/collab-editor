@@ -27,3 +27,7 @@ Thumbs.db
 
 # Docker volumes
 pgdata/
+
+# Browser tests
+test-results/
+playwright-report/
