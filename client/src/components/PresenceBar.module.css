@@ -1,4 +1,4 @@
-.bar { display:flex; align-items:center; }
+.bar { display:flex; align-items:center; list-style:none; }
 .avatar {
   width:28px; height:28px; border-radius:50%;
   display:flex; align-items:center; justify-content:center;

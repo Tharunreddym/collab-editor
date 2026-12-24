@@ -2,13 +2,20 @@
   "name": "collab-editor",
   "version": "1.0.0",
   "private": true,
-  "workspaces": ["server", "client"],
+  "workspaces": [
+    "server",
+    "client"
+  ],
   "scripts": {
     "dev": "npx concurrently -n server,client -c blue,green \"npm run dev --workspace=server\" \"npm run dev --workspace=client\"",
     "build": "npm run build --workspace=client",
     "start": "npm run start --workspace=server",
     "db:migrate": "npm run migrate --workspace=server",
-    "db:seed": "npm run seed --workspace=server"
+    "db:seed": "npm run seed --workspace=server",
+    "test": "npm test --workspaces",
+    "lint": "npm run lint --workspaces",
+    "simulate": "npm run simulate --workspace=server --",
+    "ot:sync": "npm run ot:sync --workspace=server"
   },
   "devDependencies": {
     "concurrently": "^8.2.2"

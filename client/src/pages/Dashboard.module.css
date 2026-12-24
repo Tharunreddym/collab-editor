@@ -114,7 +114,7 @@
 .badge { font-size: 9px; padding: 3px 8px; background: var(--emerald-d); color: var(--emerald); border: 1px solid rgba(52,211,153,0.2); border-radius: 20px; letter-spacing: 0.06em; flex-shrink: 0; }
 .roomMeta { display: flex; align-items: center; justify-content: space-between; margin-top: auto; padding: 14px 10px 0; border-top: 1px solid var(--border); }
 .lang { font-size: 11px; color: var(--cyan); letter-spacing: 0.04em; }
-.owner { font-size: 11px; color: var(--dim); }
+.owner { font-size: 11px; color: var(--soft); }
 .role { display: inline-block; margin: 8px 0 0 10px; font-size: 9px; color: var(--muted); padding: 2px 8px; border: 1px solid var(--border); border-radius: 20px; letter-spacing: 0.06em; text-transform: uppercase; }
 .roomArrow { position: absolute; bottom: 20px; right: 18px; font-size: 16px; color: var(--violet); opacity: 0; transform: translateX(-4px); transition: opacity 0.2s, transform 0.2s; }
 .roomCard:hover .roomArrow { opacity: 1; transform: translateX(0); }

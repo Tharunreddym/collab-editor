@@ -1,18 +1,20 @@
-const { Pool } = require('pg');
+import pg from 'pg';
+import { config } from '../lib/config.js';
 
 let pool;
 
-function connectDB() {
-  pool = new Pool({
-    connectionString: process.env.DATABASE_URL,
-    ssl: process.env.NODE_ENV === 'production' ? { rejectUnauthorized: false } : false,
+export async function connectDB() {
+  pool = new pg.Pool({
+    connectionString: config.databaseUrl,
+    ssl: config.databaseSsl ? { rejectUnauthorized: false } : false,
   });
-  return pool.query('SELECT 1').then(() => console.log('✅ PostgreSQL connected'));
-}
-
-function getDB() {
-  if (!pool) throw new Error('DB not initialised — call connectDB() first');
+  // A dropped idle connection must not stop the server. The pool opens a new one.
+  pool.on('error', (err) => console.error('PostgreSQL:', err.message));
+  await pool.query('SELECT 1');
   return pool;
 }
 
-module.exports = { connectDB, getDB };
+export function getDB() {
+  if (!pool) throw new Error('Call connectDB() first');
+  return pool;
+}

@@ -6,7 +6,10 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "node --test test/*.test.js",
+    "lint": "eslint src test",
+    "e2e": "playwright test"
   },
   "dependencies": {
     "@codemirror/lang-javascript": "^6.2.2",
@@ -15,15 +18,25 @@
     "@codemirror/lang-html": "^6.4.9",
     "@codemirror/lang-css": "^6.2.1",
     "@codemirror/theme-one-dark": "^6.1.2",
-    "@uiw/react-codemirror": "^4.22.1",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
-    "react-router-dom": "^6.21.1"
+    "react-router-dom": "^6.21.1",
+    "codemirror": "^6.0.1",
+    "@codemirror/state": "^6.5.0",
+    "@codemirror/view": "^6.36.0",
+    "@codemirror/language": "^6.10.0"
   },
   "devDependencies": {
-    "@types/react": "^18.2.48",
-    "@types/react-dom": "^18.2.18",
     "@vitejs/plugin-react": "^4.2.1",
-    "vite": "^5.0.12"
+    "vite": "^5.0.12",
+    "eslint": "^9.17.0",
+    "@eslint/js": "^9.17.0",
+    "globals": "^15.14.0",
+    "eslint-plugin-react": "^7.37.0",
+    "eslint-plugin-react-hooks": "^5.1.0",
+    "@playwright/test": "^1.49.0"
+  },
+  "engines": {
+    "node": ">=20.11"
   }
 }

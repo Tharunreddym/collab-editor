@@ -31,8 +31,8 @@ services:
     buildCommand: npm install && npm run build
     staticPublishPath: dist
     envVars:
-      - key: VITE_WS_URL
-        value: wss://collab-editor-server.onrender.com
+      - key: VITE_API_URL
+        value: https://collab-editor-server.onrender.com
     routes:
       - type: rewrite
         source: /*

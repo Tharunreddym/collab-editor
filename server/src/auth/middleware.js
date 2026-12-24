@@ -1,35 +1,21 @@
-const jwt = require('jsonwebtoken');
+import jwt from 'jsonwebtoken';
+import { config } from '../lib/config.js';
 
-const JWT_SECRET = process.env.JWT_SECRET || 'dev-secret-change-in-prod';
-const JWT_EXPIRES = process.env.JWT_EXPIRES || '7d';
+export const signToken = (user) =>
+  jwt.sign({ id: user.id, username: user.username }, config.jwtSecret, { expiresIn: config.jwtExpires });
 
-function signToken(payload) {
-  return jwt.sign(payload, JWT_SECRET, { expiresIn: JWT_EXPIRES });
-}
-
-function verifyToken(token) {
-  return jwt.verify(token, JWT_SECRET);
-}
-
-function requireAuth(req, res, next) {
-  const header = req.headers.authorization || '';
-  const token = header.startsWith('Bearer ') ? header.slice(7) : null;
-  if (!token) return res.status(401).json({ error: 'No token provided' });
+/** Returns the user in a token, or null when the token is missing, changed or too old. */
+export function readToken(token) {
   try {
-    req.user = verifyToken(token);
-    next();
-  } catch {
-    res.status(401).json({ error: 'Invalid or expired token' });
-  }
-}
-
-/** Used in WebSocket handshake (token passed as query param) */
-function verifyWsToken(token) {
-  try {
-    return verifyToken(token);
+    return jwt.verify(token, config.jwtSecret, { algorithms: ['HS256'] });
   } catch {
     return null;
   }
 }
 
-module.exports = { signToken, verifyToken, requireAuth, verifyWsToken };
+export function requireAuth(req, res, next) {
+  const [kind, token] = (req.headers.authorization || '').split(' ');
+  req.user = kind === 'Bearer' ? readToken(token) : null;
+  if (!req.user) return res.status(401).json({ error: 'Invalid or expired token' });
+  next();
+}

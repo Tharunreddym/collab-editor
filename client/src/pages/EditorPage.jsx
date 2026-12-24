@@ -1,210 +1,184 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
-import CodeMirror from '@uiw/react-codemirror';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import { Compartment, EditorState } from '@codemirror/state';
+import { EditorView, keymap } from '@codemirror/view';
+import { indentWithTab } from '@codemirror/commands';
 import { oneDark } from '@codemirror/theme-one-dark';
-import { javascript } from '@codemirror/lang-javascript';
-import { python } from '@codemirror/lang-python';
-import { rust } from '@codemirror/lang-rust';
-import { html } from '@codemirror/lang-html';
-import { css } from '@codemirror/lang-css';
-import { useAuth } from '../lib/auth-context';
-import { api } from '../lib/api';
-import { useCollabSocket } from '../hooks/useCollabSocket';
+import { basicSetup } from 'codemirror';
+import { collaboration, difference } from '../collab/codemirror';
+import GhostCompanion from '../components/GhostCompanion';
+import HistoryPanel from '../components/HistoryPanel';
+import InviteModal from '../components/InviteModal';
 import PresenceBar from '../components/PresenceBar';
 import StatusBar from '../components/StatusBar';
-import InviteModal from '../components/InviteModal';
-import GhostCompanion from '../components/GhostCompanion';
+import { useRoomConnection } from '../hooks/useRoomConnection';
+import { api } from '../lib/api';
+import { useAuth } from '../lib/auth-context';
+import { languageOf } from '../lib/languages';
+import { runJavaScript } from '../lib/run';
 import styles from './Editor.module.css';
 
-const LANG_MAP = {
-  javascript: javascript({ jsx: true }),
-  typescript: javascript({ typescript: true }),
-  python: python(),
-  rust: rust(),
-  html: html(),
-  css: css(),
-};
-
 export default function EditorPage() {
-  const { id: roomId } = useParams();
-  const { token, user } = useAuth();
+  const { id } = useParams();
   const navigate = useNavigate();
-
-  const [room, setRoom]         = useState(null);
-  const [doc, setDoc]           = useState('');
-  const [members, setMembers]   = useState([]);
-  const [saved, setSaved]       = useState(false);
-  const [showInvite, setShowInvite] = useState(false);
-
-  // Ghost companion state
-  const [runSuccess, setRunSuccess] = useState(false);
-  const [runError, setRunError]     = useState(false);
-  const [isTyping, setIsTyping]     = useState(false);
-  const [lastSaved, setLastSaved]   = useState(null);
-  const [runOutput, setRunOutput]   = useState(null);
-  const [showOutput, setShowOutput] = useState(false);
-  const typingTimer = useRef(null);
-
-  const remoteUpdateRef = useRef(false);
+  const [room, setRoom] = useState(null);
+  const [problem, setProblem] = useState('');
 
   useEffect(() => {
-    api.rooms.get(roomId)
-      .then(({ room, session }) => { setRoom(room); setDoc(session.snapshot); })
-      .catch(() => navigate('/'));
-  }, [roomId]);
+    api.rooms.get(id).then(({ room }) => setRoom(room)).catch((err) => setProblem(err.message));
+  }, [id]);
 
-  const handleInit = useCallback(({ doc: d }) => {
-    remoteUpdateRef.current = true;
-    setDoc(d);
-  }, []);
+  if (problem) return <Blocked message={problem} onBack={() => navigate('/')} />;
+  if (!room) return (
+    <div className={styles.loading} role="status" aria-label="Loading">
+      <div className={styles.loadingDot} /><div className={styles.loadingDot} /><div className={styles.loadingDot} />
+    </div>
+  );
+  return <Room key={room.id} room={room} onBack={() => navigate('/')} />;
+}
 
-  const handleRemoteOp = useCallback(({ op }) => {
-    if (!op) return;
-    remoteUpdateRef.current = true;
-    setDoc(prev => {
-      if (op.type === 'insert') return prev.slice(0, op.pos) + op.chars + prev.slice(op.pos);
-      if (op.type === 'delete') return prev.slice(0, op.pos) + prev.slice(op.pos + op.count);
-      return prev;
-    });
-  }, []);
+function Blocked({ message, onBack }) {
+  return (
+    <div className={styles.blocked}>
+      <p>{message}</p>
+      <button className={styles.backBtn} onClick={onBack}>Back to your rooms</button>
+    </div>
+  );
+}
 
-  const { status, sendOp, requestSave } = useCollabSocket({
-    roomId, token,
-    onInit: handleInit,
-    onRemoteOp: handleRemoteOp,
-    onPresence: useCallback(m => setMembers(m), []),
-    onCursor: useCallback(() => {}, []),
-  });
+function Room({ room, onBack }) {
+  const { token, user } = useAuth();
+  const host = useRef(null);
+  const view = useRef(null);
+  const readOnly = useRef(new Compartment());
+  const getView = useCallback(() => view.current, []);
+  const connection = useRoomConnection({ roomId: room.id, token, getView });
+  const { status, role, unsaved, members, revision, notice, onEdit, onMove, save, dismiss } = connection;
+  const canEdit = role === 'owner' || role === 'editor';
 
-  const handleChange = useCallback((value, viewUpdate) => {
-    if (remoteUpdateRef.current) { remoteUpdateRef.current = false; return; }
-    // Signal typing to ghost
+  const [showInvite, setShowInvite] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
+  const [result, setResult] = useState(null);
+  const [running, setRunning] = useState(false);
+  const [ghost, setGhost] = useState({});
+  const [isTyping, setIsTyping] = useState(false);
+  const typingTimer = useRef(null);
+
+  const typed = useCallback((op) => {
+    onEdit(op);
     setIsTyping(true);
     clearTimeout(typingTimer.current);
     typingTimer.current = setTimeout(() => setIsTyping(false), 1500);
-    for (const tr of viewUpdate.transactions) {
-      if (!tr.docChanged) continue;
-      tr.changes.iterChanges((fromA, toA, _fromB, _toB, inserted) => {
-        const str = inserted.toString();
-        if (toA > fromA) sendOp({ type: 'delete', pos: fromA, count: toA - fromA });
-        if (str.length > 0) sendOp({ type: 'insert', pos: fromA, chars: str });
-      });
+  }, [onEdit]);
+
+  // The connection effect above runs after this one has created the view, because layout comes first.
+  const attach = useCallback((element) => {
+    host.current = element;
+    if (!element) {
+      view.current?.destroy();
+      view.current = null;
+      return;
     }
-    setDoc(value);
-  }, [sendOp]);
-
-  function handleSave() {
-    requestSave();
-    setSaved(true);
-    setLastSaved(Date.now()); // triggers ghost
-    setTimeout(() => setSaved(false), 2500);
-  }
-
-  // Run button — executes JS in a sandboxed iframe and reports success/error
-  function handleRun() {
-    setRunSuccess(false);
-    setRunError(false);
-    setRunOutput(null);
-
-    const logs = [];
-    const iframe = document.createElement('iframe');
-    iframe.style.display = 'none';
-    document.body.appendChild(iframe);
-
-    const win = iframe.contentWindow;
-    win.console = {
-      log:   (...a) => logs.push(a.map(String).join(' ')),
-      error: (...a) => logs.push('ERROR: ' + a.map(String).join(' ')),
-      warn:  (...a) => logs.push('WARN: ' + a.map(String).join(' ')),
-    };
-
-    try {
-      win.eval(doc);
-      setRunOutput(logs.length ? logs.join('\n') : '✓ Ran with no output');
-      setShowOutput(true);
-      setRunSuccess(true);
-      setTimeout(() => setRunSuccess(false), 100);
-    } catch (err) {
-      setRunOutput('✗ ' + err.message);
-      setShowOutput(true);
-      setRunError(true);
-      setTimeout(() => setRunError(false), 100);
-    } finally {
-      document.body.removeChild(iframe);
-    }
-  }
+    view.current = new EditorView({
+      parent: element,
+      state: EditorState.create({
+        extensions: [
+          basicSetup,
+          keymap.of([indentWithTab]),
+          EditorState.tabSize.of(2),
+          oneDark,
+          languageOf(room.language),
+          readOnly.current.of(EditorState.readOnly.of(true)),
+          EditorView.contentAttributes.of({ 'aria-label': `Code in ${room.name}` }),
+          collaboration({ onEdit: typed, onMove }),
+        ],
+      }),
+    });
+  }, [room.language, room.name, typed, onMove]);
 
   useEffect(() => {
-    const onKey = e => { if ((e.metaKey || e.ctrlKey) && e.key === 's') { e.preventDefault(); handleSave(); } };
+    view.current?.dispatch({ effects: readOnly.current.reconfigure(EditorState.readOnly.of(!canEdit)) });
+  }, [canEdit]);
+
+  const handleSave = useCallback(() => {
+    save();
+    setGhost({ saved: Date.now() });
+  }, [save]);
+
+  useEffect(() => {
+    const onKey = (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === 's') {
+        e.preventDefault();
+        handleSave();
+      }
+    };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [handleSave]);
 
-  if (!room) return (
-    <div className={styles.loading}>
-      <div className={styles.loadingDot} />
-      <div className={styles.loadingDot} />
-      <div className={styles.loadingDot} />
-    </div>
-  );
+  async function handleRun() {
+    setRunning(true);
+    const outcome = await runJavaScript(view.current.state.doc.toString());
+    setRunning(false);
+    setResult(outcome);
+    setGhost(outcome.ok ? { success: true } : { error: true });
+    setTimeout(() => setGhost({}), 100);
+  }
 
-  const isJS = ['javascript', 'typescript'].includes(room.language);
+  function restore(text) {
+    // An ordinary edit, so everyone gets it and undo brings the newer text back.
+    view.current.dispatch({ changes: difference(view.current.state.doc.toString(), text) });
+    setShowHistory(false);
+  }
+
+  if (status === 'closed') return <Blocked message={connection.problem} onBack={onBack} />;
 
   return (
     <div className={styles.page}>
       <header className={styles.topbar}>
-        <button className={styles.backBtn} onClick={() => navigate('/')}>← Back</button>
+        <button className={styles.backBtn} onClick={onBack}>Back</button>
         <div className={styles.divider} />
         <div className={styles.roomInfo}>
-          <span className={styles.roomName}>{room.name}</span>
+          <h1 className={styles.roomName}>{room.name}</h1>
           <span className={styles.langBadge}>{room.language}</span>
         </div>
         <div className={styles.topbarRight}>
           <PresenceBar members={members} currentUserId={user?.id} />
-          {isJS && (
-            <button className={styles.runBtn} onClick={handleRun} title="Run code (JS only)">
-              ▶ Run
-            </button>
+          {room.language === 'javascript' && (
+            <button className={styles.runBtn} onClick={handleRun} disabled={running}>{running ? 'Running' : 'Run'}</button>
           )}
-          <button className={styles.inviteBtn} onClick={() => setShowInvite(true)}>Invite</button>
-          <button className={styles.saveBtn} onClick={handleSave}>{saved ? '✓ Saved' : 'Save'}</button>
+          <button className={styles.historyBtn} aria-pressed={showHistory} onClick={() => setShowHistory((v) => !v)}>History</button>
+          {role === 'owner' && <button className={styles.inviteBtn} onClick={() => setShowInvite(true)}>Invite</button>}
+          <button className={styles.saveBtn} onClick={handleSave}>Save</button>
         </div>
       </header>
 
-      <div className={styles.editorWrap}>
-        <CodeMirror
-          value={doc}
-          height="100%"
-          theme={oneDark}
-          extensions={[LANG_MAP[room.language] || LANG_MAP.javascript]}
-          onChange={handleChange}
-          basicSetup={{ tabSize: 2, lineNumbers: true, foldGutter: true, autocompletion: true }}
-          style={{ height: '100%', fontSize: 14 }}
-        />
-      </div>
-
-      {/* Output panel */}
-      {showOutput && runOutput && (
-        <div className={`${styles.outputPanel} ${runOutput.startsWith('✗') ? styles.outputError : styles.outputSuccess}`}>
-          <div className={styles.outputHeader}>
-            <span className={styles.outputTitle}>Output</span>
-            <button className={styles.outputClose} onClick={() => setShowOutput(false)}>✕</button>
-          </div>
-          <pre className={styles.outputContent}>{runOutput}</pre>
+      {notice && (
+        <div className={styles.notice} role="alert">
+          {notice} <button onClick={dismiss}>OK</button>
         </div>
       )}
 
-      <StatusBar status={status} members={members} saved={saved} />
+      <div className={styles.editorWrap}>
+        <div className={styles.editor} ref={attach} />
+        {showHistory && (
+          <HistoryPanel roomId={room.id} language={room.language} canRestore={canEdit} onRestore={restore} onClose={() => setShowHistory(false)} />
+        )}
+      </div>
 
-      {/* Ghost companion */}
-      <GhostCompanion
-        hasSuccess={runSuccess}
-        hasError={runError}
-        isTyping={isTyping}
-        lastSaved={lastSaved}
-      />
+      {result && (
+        <div className={`${styles.outputPanel} ${result.ok ? styles.outputSuccess : styles.outputError}`}>
+          <div className={styles.outputHeader}>
+            <span className={styles.outputTitle}>{result.ok ? 'Output' : 'Failed'}</span>
+            <button className={styles.outputClose} onClick={() => setResult(null)}>Close</button>
+          </div>
+          <pre className={styles.outputContent}>{result.output}</pre>
+        </div>
+      )}
 
-      {showInvite && <InviteModal roomId={roomId} onClose={() => setShowInvite(false)} />}
+      <StatusBar status={status} unsaved={unsaved} members={members} revision={revision} readOnly={role === 'viewer'} />
+      {!showHistory && <GhostCompanion hasSuccess={ghost.success} hasError={ghost.error} lastSaved={ghost.saved} isTyping={isTyping} />}
+      {showInvite && <InviteModal roomId={room.id} onClose={() => setShowInvite(false)} />}
     </div>
   );
 }
